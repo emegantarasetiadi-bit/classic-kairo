@@ -65,7 +65,7 @@ dialog::backdrop{background:#000a}.catatan{background:var(--soft);border-left:3p
 <script>
 'use strict';
 
-const DB_KEY='futsal_tournament_v1', HIST_KEY='futsal_history_v1';
+const DB_KEY='futsal_tournament_v2', HIST_KEY='futsal_history_v2';
 const LOGO='./logo-kairo.png';
 const $=id=>document.getElementById(id);
 const aman=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
@@ -75,16 +75,15 @@ const salin=v=>JSON.parse(JSON.stringify(v));
 const bulat=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
 
 const kategori={PRO:'Pro',REGULAR:'Reguler',AMATEUR:'Amatir'};
-const kodeKategori=v=>{
-  const k=String(v??'').trim().toUpperCase();
-  if(k==='PRO')return 'PRO';
-  if(k==='AMATIR'||k==='AMATEUR')return 'AMATEUR';
-  if(k==='REGULER'||k==='REGULAR')return 'REGULAR';
-  return null;
-};
-const jenis=p=>kodeKategori(p.cat)||'REGULAR';
-const opsiKategori=(v='REGULAR')=>Object.entries(kategori).map(([kode,label])=>
-  `<option value="${kode}" ${kode===(kodeKategori(v)||'REGULAR')?'selected':''}>${label}</option>`).join('');
+const posisi={PLAYER:'Pemain',GOALKEEPER:'Penjaga Gawang'};
+const kodeKat=v=>{const k=String(v??'').trim().toUpperCase();return k==='PRO'?'PRO':k==='AMATIR'||k==='AMATEUR'?'AMATEUR':'REGULAR'};
+const kodePos=v=>{const p=String(v??'').trim().toUpperCase();return p==='GOALKEEPER'||p==='GK'?'GOALKEEPER':'PLAYER'};
+const jenis=p=>kodeKat(p.cat)||'REGULAR';
+const lokasi=p=>kodePos(p.pos)||'PLAYER';
+const opsiKat=(v='REGULAR')=>Object.entries(kategori).map(([k,l])=>
+  `<option value="${k}" ${k===(kodeKat(v)||'REGULAR')?'selected':''}>${l}</option>`).join('');
+const opsiPos=(v='PLAYER')=>Object.entries(posisi).map(([k,l])=>
+  `<option value="${k}" ${k===(kodePos(v)||'PLAYER')?'selected':''}>${l}</option>`).join('');
 
 const bawaan=()=>({matchMinutes:10,teamCount:4,rentalMinutes:120,bufferMinutes:15,gapMinutes:2});
 const kosong=()=>({players:[],teams:[],matches:[],settings:bawaan(),sessionStart:null});
@@ -102,10 +101,12 @@ try{
   const lama=JSON.parse(localStorage.getItem(HIST_KEY)||'[]');
   if(aktif&&!['players','teams','matches'].every(k=>Array.isArray(aktif[k])))throw Error('Data turnamen tidak valid');
   if(!Array.isArray(lama)||lama.some(h=>!h||typeof h!=='object'))throw Error('Riwayat tidak valid');
-  if(aktif)db={...kosong(),...aktif,settings:{...bawaan(),...aktif.settings}};
-  for(const m of db.matches){
-    if(!(Number(m.durationSeconds)>0))m.durationSeconds=60*(Number(db.settings.matchMinutes)||10);
+  if(aktif){
+    db={...kosong(),...aktif,settings:{...bawaan(),...aktif.settings}};
+    for(const p of db.players)if(!p.pos)p.pos='PLAYER';
+    for(const t of db.teams)if(t.members)for(const p of t.members)if(!p.pos)p.pos='PLAYER';
   }
+  for(const m of db.matches)if(!(Number(m.durationSeconds)>0))m.durationSeconds=60*(Number(db.settings.matchMinutes)||10);
   riwayat=lama;
 }catch(e){siap=false;console.error(e)}
 
@@ -117,16 +118,10 @@ const menu=[
 ];
 
 function info(teks){
-  if($('modal').open){
-    $('pesanModal').textContent=teks;$('pesanModal').hidden=false;return;
-  }
-  $('pesan').textContent=teks;$('pesan').hidden=false;
-  clearTimeout(pesanTimer);pesanTimer=setTimeout(()=>$('pesan').hidden=true,4500);
+  if($('modal').open){$('pesanModal').textContent=teks;$('pesanModal').hidden=false;return}
+  $('pesan').textContent=teks;$('pesan').hidden=false;clearTimeout(pesanTimer);pesanTimer=setTimeout(()=>$('pesan').hidden=true,4500);
 }
-function dialog(html){
-  $('isiModal').innerHTML=html;$('pesanModal').hidden=true;
-  if(!$('modal').open)$('modal').showModal();
-}
+function dialog(html){$('isiModal').innerHTML=html;$('pesanModal').hidden=true;if(!$('modal').open)$('modal').showModal()}
 function tutup(){$('modal').close()}
 function buka(n){halaman=n;tampil();window.scrollTo(0,0)}
 function bukaLaga(id){lagaDipilih=id;buka(4)}
@@ -137,17 +132,14 @@ function simpanAktif(next){
 function ubah(fn){
   if(!siap)return false;
   try{const next=salin(db);fn(next);simpanAktif(next);return true}
-  catch(e){
-    console.error(e);info(e.message==='TAB_LAIN'?'Data berubah di tab lain. Muat ulang sebelum melanjutkan.':'Data gagal disimpan. Data sebelumnya tidak diubah.');
-    return false;
-  }
+  catch(e){console.error(e);info(e.message==='TAB_LAIN'?'Data berubah di tab lain. Muat ulang sebelum melanjutkan.':'Data gagal disimpan.');return false}
 }
 
 const tim=id=>db.teams.find(t=>t.id===id);
 const pemain=id=>db.players.find(p=>p.id===id);
 const laga=id=>db.matches.find(m=>m.id===id);
-const namaTim=id=>tim(id)?.name||'Tim tidak diketahui';
 const timPemain=id=>db.teams.find(t=>t.members?.some(p=>p.id===id));
+const namaTim=id=>tim(id)?.name||'Tim tidak diketahui';
 const gol=m=>Array.isArray(m.goals)?m.goals:[];
 const skor=(m,id)=>gol(m).filter(g=>g.teamId===id).length;
 const selesai=()=>db.matches.filter(m=>m.status==='FINISHED');
@@ -170,9 +162,7 @@ function klasemen(){
     const a=daftar.get(m.teamA),b=daftar.get(m.teamB);if(!a||!b)continue;
     const x=skor(m,m.teamA),y=skor(m,m.teamB);
     a.p++;b.p++;a.gf+=x;a.ga+=y;b.gf+=y;b.ga+=x;
-    if(x>y){a.w++;b.l++;a.pts+=3}
-    else if(y>x){b.w++;a.l++;b.pts+=3}
-    else{a.d++;b.d++;a.pts++;b.pts++}
+    if(x>y){a.w++;b.l++;a.pts+=3}else if(y>x){b.w++;a.l++;b.pts+=3}else{a.d++;b.d++;a.pts++;b.pts++}
   }
   rows.forEach(r=>r.gd=r.gf-r.ga);
   return rows.sort((a,b)=>b.pts-a.pts||b.gd-a.gd||b.gf-a.gf||a.name.localeCompare(b.name,'id'));
@@ -200,16 +190,13 @@ function tabel(judul,baris,pesan){
   return `<div class="geser"><table><thead><tr>${judul.map(j=>`<th scope="col">${aman(j)}</th>`).join('')}</tr></thead>
     <tbody>${baris.length?baris.join(''):`<tr><td colspan="${judul.length}">${aman(pesan)}</td></tr>`}</tbody></table></div>`;
 }
-function urutan(rows){
-  let rank=0;
-  return rows.map((r,i)=>{if(!i||r.goals!==rows[i-1].goals)rank=i+1;return [rank,r.name,r.team,r.goals]});
-}
+function urutan(rows){let rank=0;return rows.map((r,i)=>{if(!i||r.goals!==rows[i-1].goals)rank=i+1;return [rank,r.name,r.team,r.goals]})}
 const tabelLiga=rows=>tabel(kepala,rows.map((r,i)=>`<tr>${sel(nilai(r,i))}</tr>`),'Belum ada klasemen.');
 const tabelGol=rows=>tabel(['#','Pemain','Tim','Gol'],urutan(rows).map(r=>`<tr>${sel(r)}</tr>`),'Belum ada gol tercatat.');
 
 function dasbor(){
   const aktif=db.matches.filter(m=>['LIVE','PAUSED'].includes(m.status));
-  const angka=[['Pemain',db.players.length],
+  const angka=[['Pemain',db.players.length],['Penjaga Gawang',db.players.filter(p=>lokasi(p)==='GOALKEEPER').length],
     ...Object.entries(kategori).map(([k,v])=>[v,db.players.filter(p=>jenis(p)===k).length]),
     ['Tim',db.teams.length],['Pertandingan',db.matches.length],['Selesai',selesai().length],
     ['Tersisa',db.matches.length-selesai().length],['Gol tercatat',db.matches.reduce((n,m)=>n+gol(m).length,0)]];
@@ -228,7 +215,8 @@ const tombolTelat=()=>`<button class="sekunder" onclick="formTelat()" ${db.teams
 function halamanPemain(){
   return `<h1>Pemain</h1><section class="kartu"><form class="baris" onsubmit="tambahPemain(event)">
     <input id="namaPemain" aria-label="Nama pemain" placeholder="Nama pemain" maxlength="100" required>
-    <select id="katPemain" aria-label="Kategori">${opsiKategori()}</select><button>Tambah Pemain</button>
+    <select id="katPemain" aria-label="Kategori">${opsiKat()}</select>
+    <select id="posPemain" aria-label="Posisi">${opsiPos()}</select><button>Tambah Pemain</button>
     </form><div class="baris mt">${tombolTelat()}<button class="sekunder" onclick="eksporCSV()">Ekspor CSV</button>
     <button class="sekunder" onclick="$('fileCSV').click()">Impor CSV</button>
     <input id="fileCSV" type="file" accept=".csv,text/csv" hidden onchange="imporCSV(event)"></div>
@@ -239,10 +227,10 @@ function halamanPemain(){
 }
 function daftarPemain(){
   const q=$('cari').value.trim().toLowerCase();
-  $('daftarPemain').innerHTML=tabel(['Nama','Kategori','Tim','Aksi'],
+  $('daftarPemain').innerHTML=tabel(['Nama','Posisi','Kategori','Tim','Aksi'],
     db.players.filter(p=>p.name.toLowerCase().includes(q)).map(p=>{
       const t=timPemain(p.id),id=arg(p.id);
-      return `<tr>${sel([p.name,kategori[jenis(p)],t?.name||'Belum punya tim'])}<td><div class="baris">
+      return `<tr>${sel([p.name,posisi[lokasi(p)],kategori[jenis(p)],t?.name||'Belum punya tim'])}<td><div class="baris">
         <button class="sekunder" onclick="formUbahPemain(${id})">Ubah</button>
         ${!t&&db.teams.length?`<button class="sekunder" onclick="tempatkanPemain(${id})">Tempatkan</button>`:''}
         <button class="bahaya" onclick="hapusPemain(${id})" ${t?'disabled':''}>Hapus</button></div></td></tr>`;
@@ -250,26 +238,27 @@ function daftarPemain(){
 }
 function tambahPemain(e){
   e.preventDefault();
-  const name=$('namaPemain').value.trim(),cat=kodeKategori($('katPemain').value);
-  if(!name||!cat)return info('Isi nama dan pilih kategori pemain.');
+  const name=$('namaPemain').value.trim(),cat=kodeKat($('katPemain').value),pos=kodePos($('posPemain').value);
+  if(!name||!cat||!pos)return info('Isi nama, pilih kategori, dan pilih posisi pemain.');
   if(duplikat(name))return info('Nama pemain sudah terdaftar.');
-  if(ubah(d=>d.players.push({id:uid(),name,cat})))tampil();
+  if(ubah(d=>d.players.push({id:uid(),name,cat,pos})))tampil();
 }
 function formUbahPemain(id){
   const p=pemain(id);if(!p)return;
   dialog(`<h2>Ubah Pemain</h2><form onsubmit="simpanPemain(event,${arg(id)})">
     <label class="bidang">Nama<input id="ubahNama" maxlength="100" value="${aman(p.name)}" required></label>
-    <label class="bidang">Kategori<select id="ubahKat">${opsiKategori(p.cat)}</select></label>
+    <label class="bidang">Posisi<select id="ubahPos">${opsiPos(p.pos)}</select></label>
+    <label class="bidang">Kategori<select id="ubahKat">${opsiKat(p.cat)}</select></label>
     <div class="baris mt"><button>Simpan</button>${batal}</div></form>`);
 }
 function simpanPemain(e,id){
   e.preventDefault();
-  const name=$('ubahNama').value.trim(),cat=kodeKategori($('ubahKat').value);
-  if(!name||!cat)return info('Isi nama dan pilih kategori pemain.');
+  const name=$('ubahNama').value.trim(),pos=kodePos($('ubahPos').value),cat=kodeKat($('ubahKat').value);
+  if(!name||!pos||!cat)return info('Isi nama, pilih posisi, dan pilih kategori pemain.');
   if(duplikat(name,id))return info('Nama pemain sudah terdaftar.');
   if(ubah(d=>{
-    Object.assign(d.players.find(p=>p.id===id),{name,cat});
-    for(const t of d.teams)for(const p of t.members||[])if(p.id===id)Object.assign(p,{name,cat});
+    Object.assign(d.players.find(p=>p.id===id),{name,pos,cat});
+    for(const t of d.teams)for(const p of t.members||[])if(p.id===id)Object.assign(p,{name,pos,cat});
     for(const m of d.matches)for(const g of gol(m))if(g.playerId===id)g.playerName=name;
   })){tutup();tampil()}
 }
@@ -283,23 +272,24 @@ function formTelat(){
   calonPemain=null;
   dialog(`<h2>Tambah Pemain Terlambat</h2><p class="dim">Penempatan tidak mengubah jadwal, skor, atau waktu pertandingan.</p>
     <form onsubmit="undiTelat(event)"><label class="bidang">Nama<input id="namaTelat" maxlength="100" required></label>
-    <label class="bidang">Kategori<select id="katTelat">${opsiKategori()}</select></label>
+    <label class="bidang">Posisi<select id="posTelat">${opsiPos()}</select></label>
+    <label class="bidang">Kategori<select id="katTelat">${opsiKat()}</select></label>
     <div class="baris mt"><button>Undi Tim</button>${batal}</div></form>`);
 }
 function undiTelat(e){
   e.preventDefault();
-  const name=$('namaTelat').value.trim(),cat=kodeKategori($('katTelat').value);
-  if(!name||!cat)return info('Isi nama dan pilih kategori pemain.');
+  const name=$('namaTelat').value.trim(),pos=kodePos($('posTelat').value),cat=kodeKat($('katTelat').value);
+  if(!name||!pos||!cat)return info('Isi nama, pilih posisi, dan pilih kategori pemain.');
   if(duplikat(name))return info('Nama sudah terdaftar. Jika belum punya tim, gunakan tombol Tempatkan pada daftar pemain.');
-  pilihTimTelat({name,cat});
+  pilihTimTelat({name,pos,cat});
 }
 function tempatkanPemain(id){
   const p=pemain(id);if(!p||!db.teams.length||timPemain(id))return;
-  pilihTimTelat({id,name:p.name,cat:jenis(p)});
+  pilihTimTelat({id,name:p.name,pos:lokasi(p),cat:jenis(p)});
 }
 function pilihTimTelat(data){
   const jumlah=t=>(t.members||[]).length;
-  const sejenis=t=>(t.members||[]).filter(p=>jenis(p)===data.cat).length;
+  const sejenis=t=>(t.members||[]).filter(x=>lokasi(x)===data.pos).length;
   const minimum=Math.min(...db.teams.map(jumlah));
   const kecil=db.teams.filter(t=>jumlah(t)===minimum);
   const batas=Math.min(...kecil.map(sejenis));
@@ -308,16 +298,16 @@ function pilihTimTelat(data){
   if(!t)return info('Belum ada tim untuk dipilih.');
   calonPemain={...data,teamId:t.id};
   const bermain=db.matches.some(m=>['LIVE','PAUSED'].includes(m.status)&&[m.teamA,m.teamB].includes(t.id));
-  dialog(`<h2>Konfirmasi Penempatan</h2><p><strong>${aman(data.name)}</strong> (${kategori[data.cat]}) → <strong>${aman(t.name)}</strong></p>
+  dialog(`<h2>Konfirmasi Penempatan</h2><p><strong>${aman(data.name)}</strong> (${posisi[data.pos]}, ${kategori[data.cat]}) → <strong>${aman(t.name)}</strong></p>
     <p>${bermain?'Tim ini sedang bermain atau dijeda. Pemain bisa masuk melalui pergantian sesuai aturan klub.':'Pemain tersedia untuk laga berikutnya jika tim masih memiliki jadwal.'}</p>
     <div class="baris mt"><button onclick="simpanTelat()">Simpan Penempatan</button>${batal}</div>`);
 }
 function simpanTelat(){
   if(!calonPemain||!tim(calonPemain.teamId))return info('Tim tidak tersedia.');
-  const {id,name,cat,teamId}=calonPemain;
+  const {id,name,pos,cat,teamId}=calonPemain;
   if(id?(!pemain(id)||timPemain(id)):duplikat(name))return info('Pemain sudah terdaftar atau sudah masuk tim.');
   if(ubah(d=>{
-    const p=id?d.players.find(x=>x.id===id):{id:uid(),name,cat};
+    const p=id?d.players.find(x=>x.id===id):{id:uid(),name,pos,cat};
     if(!id)d.players.push(p);
     const t=d.teams.find(t=>t.id===teamId);(t.members||=[]).push({...p});
   })){calonPemain=null;tutup();tampil();info(`${name} masuk ke ${namaTim(teamId)}.`)}
@@ -328,11 +318,8 @@ function unduh(url,nama){
   document.body.append(a);a.click();a.remove();
 }
 function eksporCSV(){
-  const kutip=v=>{
-    let teks=String(v);if(/^\s*[=+\-@]/.test(teks))teks="'"+teks;
-    return `"${teks.replace(/"/g,'""')}"`;
-  };
-  const csv=['name,category',...db.players.map(p=>[kutip(p.name),kutip(jenis(p))].join(','))].join('\r\n');
+  const kutip=v=>{let teks=String(v);if(/^\s*[=+\-@]/.test(teks))teks="'"+teks;return `"${teks.replace(/"/g,'""')}"`;};
+  const csv=['name,position,category',...db.players.map(p=>[kutip(p.name),kutip(lokasi(p)),kutip(jenis(p))].join(','))].join('\r\n');
   unduh('data:text/csv;charset=utf-8,'+encodeURIComponent('\uFEFF'+csv),'pemain-classic-kairo.csv');
 }
 async function imporCSV(e){
@@ -342,8 +329,8 @@ async function imporCSV(e){
     const barisAwal=rows[0]||'';
     const pemisah=barisAwal.includes(';')&&!barisAwal.includes(',')?';':',';
     const pola=pemisah===';'
-      ? /^(?:"((?:[^"]|"")*)"|([^;]*));\s*(?:"([^"]*)"|([^;]*))\s*$/
-      : /^(?:"((?:[^"]|"")*)"|([^,]*)),\s*(?:"([^"]*)"|([^,]*))\s*$/;
+      ? /^(?:"((?:[^"]|"")*)"|([^;]*));\s*(?:"([^"]*)"|([^;]*));\s*(?:"([^"]*)"|([^;]*))\s*$/
+      : /^(?:"((?:[^"]|"")*)"|([^,]*)),\s*(?:"([^"]*)"|([^,]*)),\s*(?:"([^"]*)"|([^,]*))\s*$/;
     let jumlah=0,lewat=0;
     if(ubah(d=>{
       const dikenal=new Set(d.players.map(p=>p.name.toLowerCase()));
@@ -351,32 +338,29 @@ async function imporCSV(e){
         if(!row.trim())continue;
         const m=row.match(pola);if(!m){lewat++;continue}
         const name=(m[1]??m[2]).replace(/""/g,'"').trim().slice(0,100);
-        const nilaiKat=(m[3]??m[4]).trim();
-        const cat=nilaiKat?kodeKategori(nilaiKat):'REGULAR';
-        if(!name||!cat||dikenal.has(name.toLowerCase())){lewat++;continue}
-        d.players.push({id:uid(),name,cat});dikenal.add(name.toLowerCase());jumlah++;
+        const nilaiPos=(m[3]??m[4]).trim();
+        const nilaiKat=(m[5]??m[6]).trim();
+        const pos=nilaiPos?kodePos(nilaiPos):'PLAYER';
+        const cat=nilaiKat?kodeKat(nilaiKat):'REGULAR';
+        if(!name||!pos||!cat||dikenal.has(name.toLowerCase())){lewat++;continue}
+        d.players.push({id:uid(),name,pos,cat});dikenal.add(name.toLowerCase());jumlah++;
       }
-    })){tampil();info(`${jumlah} pemain diimpor.${lewat?` ${lewat} baris dilewati karena duplikat atau tidak valid.`:''}`)}
+    })){tampil();info(`${jumlah} pemain diimpor.${lewat?` ${lewat} baris dilewati.`:''}`)}
   }catch(err){console.error(err);info('File CSV tidak dapat dibaca.')}
   finally{e.target.value=''}
 }
 
-function acak(a){
-  for(let i=a.length-1;i>0;i--){
-    const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];
-  }
-  return a;
-}
+function acak(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 function halamanTim(){
   return `<h1>Pembagian Tim</h1><section class="kartu"><form class="baris" onsubmit="buatTim(event)">
     <label>Jumlah tim <input id="jumlahTim" type="number" min="2" max="32" value="${aman(db.settings.teamCount)}" required></label>
     <button ${terkunci()?'disabled':''}>${db.teams.length?'Undi Ulang Tim':'Buat Tim'}</button></form>
-    <p class="dim mt">${terkunci()?'Tim dan jadwal dikunci setelah laga dimulai. Gunakan Tambah Pemain Terlambat untuk pemain yang baru datang.':'Pemain Pro, Reguler, dan Amatir diacak per kategori lalu dibagikan bergiliran.'}</p></section>
+    <p class="dim mt">${terkunci()?'Tim dan jadwal dikunci setelah laga dimulai. Gunakan Tambah Pemain Terlambat untuk pemain yang baru datang.':'Penjaga Gawang disebar terlebih dahulu, lalu Pemain Lapangan per kategori.'}</p></section>
     <div class="grid">${db.teams.map(t=>{
-      const anggota=t.members||[];
+      const anggota=t.members||[],gk=anggota.filter(p=>lokasi(p)==='GOALKEEPER'),pl=anggota.filter(p=>lokasi(p)==='PLAYER');
       return `<section class="kartu"><h2>${aman(t.name)} <small>· ${anggota.length} pemain</small></h2>
-      <p class="dim">${Object.entries(kategori).map(([k,v])=>`${v}: ${anggota.filter(p=>jenis(p)===k).length}`).join(' · ')}</p>
-      ${anggota.map(p=>`<p>${aman(p.name)} <small>· ${kategori[jenis(p)]}</small></p>`).join('')}</section>`;
+      <p class="dim">Penjaga: ${gk.length} · ${Object.entries(kategori).map(([k,v])=>`${v}: ${pl.filter(p=>jenis(p)===k).length}`).join(' · ')}</p>
+      ${anggota.map(p=>`<p>${aman(p.name)} <small>· ${posisi[lokasi(p)]} · ${kategori[jenis(p)]}</small></p>`).join('')}</section>`;
     }).join('')}</div>`;
 }
 function buatTim(e){
@@ -387,11 +371,9 @@ function buatTim(e){
   const teams=Array.from({length:n},(_,i)=>({id:uid(),name:`Tim ${i<26?String.fromCharCode(65+i):i+1}`,members:[]}));
   const giliran=acak([...teams]);
   let i=0;
-  for(const k of Object.keys(kategori)){
-    for(const p of acak(db.players.filter(p=>jenis(p)===k))){
-      giliran[i++%n].members.push({...p});
-    }
-  }
+  for(const p of acak(db.players.filter(x=>lokasi(x)==='GOALKEEPER')))giliran[i++%n].members.push({...p});
+  for(const k of Object.keys(kategori))for(const p of acak(db.players.filter(x=>lokasi(x)==='PLAYER'&&jenis(x)===k)))
+    giliran[i++%n].members.push({...p});
   if(ubah(d=>{d.teams=teams;d.matches=[];d.settings.teamCount=n})){lagaDipilih='';tampil()}
 }
 
@@ -518,7 +500,8 @@ function papanSkor(m){
   const btn=(aksi,teks,cls='')=>`<button class="${cls}" onclick="aksiLaga(${id},'${aksi}')">${teks}</button>`;
   function sisi(t){
     return `<div><h3>${aman(namaTim(t))}</h3>
-      ${['LIVE','PAUSED'].includes(m.status)?`<button onclick="formGol(${id},${arg(t)})">+ Gol</button>`:''}
+      ${['LIVE','PAUSED'].includes(m.status)?`<button onclick="formGol(${id},${arg(t)})">+ Gol</button>
+      <button class="sekunder" onclick="pindahkanPemain(${id},${arg(t)})">Ubah Susunan</button>`:''}
       <ul class="gol">${gol(m).filter(g=>g.teamId===t).map(g=>`<li>${aman(g.minute)}′ ${aman(namaPencetak(g)||'Pemain tidak diketahui')}
       ${habis?'':`<button class="sekunder" aria-label="Hapus gol" onclick="hapusGol(${id},${arg(g.id)})">×</button>`}</li>`).join('')}</ul></div>`;
   }
@@ -530,6 +513,44 @@ function papanSkor(m){
     ${m.status==='PAUSED'&&sisa(m)>0?btn('mulai','Lanjutkan'):''}
     ${habis?btn('buka','Buka Kembali Laga','sekunder'):btn('ulang','Atur Ulang Waktu','sekunder')+btn('selesai','Akhiri Laga','bahaya')}
     </div><div class="papan mt">${sisi(m.teamA)}<div class="skor">${skor(m,m.teamA)}–${skor(m,m.teamB)}</div>${sisi(m.teamB)}</div>`;
+}
+function pindahkanPemain(id,teamId){
+  const m=laga(id),t=tim(teamId),anggota=t.members||[];
+  if(!m||!t||![m.teamA,m.teamB].includes(teamId)||!['LIVE','PAUSED'].includes(m.status)||!anggota.length)return;
+  const timAla=(teamId===m.teamA?m.teamB:m.teamA);
+  const timLain=tim(timAla),timLainAnggota=timLain?.members||[];
+  dialog(`<h2>Ubah Susunan ${aman(t.name)}</h2><p class="dim">Pindahkan pemain antar tim atau tunjuk pemain lapangan untuk penjaga gawang.</p>
+    <div class="kartu">${anggota.map(p=>`<div class="baris" style="margin-bottom:10px">
+    <span>${aman(p.name)}<br><small>${posisi[lokasi(p)]} · ${kategori[jenis(p)]}</small></span>
+    <select onchange="ubahPosisiPemain(${arg(id)},${arg(teamId)},${arg(p.id)},this.value);pindahkanPemain(${arg(id)},${arg(teamId)})">
+      <option value="">Jaga Posisi</option>
+      <option value="PLAYER">Jadikan Pemain</option>
+      <option value="GOALKEEPER">Jadikan Penjaga Gawang</option>
+    </select>
+    ${timLainAnggota.length?`<button class="sekunder" onclick="pindahKeTimLain(${arg(id)},${arg(teamId)},${arg(p.id)},${arg(timAla)});pindahkanPemain(${arg(id)},${arg(teamId)})">→ ${aman(timLain.name)}</button>`:''}</div>`).join('')}</div>
+    <div class="baris mt"><button class="sekunder" onclick="tutup()">Selesai</button></div>`);
+}
+function ubahPosisiPemain(id,teamId,playerId,pos){
+  if(!pos)return;
+  const m=laga(id),t=tim(teamId);if(!m||!t)return;
+  ubah(d=>{
+    const x=d.teams.find(x=>x.id===teamId);
+    const p=x.members?.find(p=>p.id===playerId);
+    if(p)p.pos=kodePos(pos);
+  });
+}
+function pindahKeTimLain(id,asal,playerId,tujuan){
+  const m=laga(id);if(!m||![m.teamA,m.teamB].includes(asal)||![m.teamA,m.teamB].includes(tujuan)||asal===tujuan)return;
+  ubah(d=>{
+    const tAsli=d.teams.find(x=>x.id===asal),tTuju=d.teams.find(x=>x.id===tujuan);
+    if(tAsli&&tTuju){
+      const p=tAsli.members?.find(x=>x.id===playerId);
+      if(p){
+        tAsli.members=tAsli.members.filter(x=>x.id!==playerId);
+        (tTuju.members||=[]).push(p);
+      }
+    }
+  });
 }
 function aksiLaga(id,aksi,otomatis=false){
   const m=laga(id);if(!m)return false;
@@ -568,8 +589,11 @@ function formGol(id,teamId){
   if(!m||!t||![m.teamA,m.teamB].includes(teamId)||!['LIVE','PAUSED'].includes(m.status))return;
   if(!t.members?.length)return info('Tim ini belum memiliki pemain.');
   const max=Math.ceil(durasi(m)/60),menit=Math.max(1,Math.min(max,Math.ceil((durasi(m)-sisa(m))/60)));
+  const timLain=teamId===m.teamA?m.teamB:m.teamA,tLain=tim(timLain);
+  const kepiBersama=t.members.filter(p=>lokasi(p)==='GOALKEEPER').filter(p=>tLain?.members?.some(x=>x.id===p.id));
   dialog(`<h2>Catat Gol · ${aman(t.name)}</h2><form onsubmit="simpanGol(event,${arg(id)},${arg(teamId)})">
-    <label class="bidang">Pemain<select id="pencetakGol">${t.members.map(p=>`<option value="${aman(p.id)}">${aman(p.name)}</option>`).join('')}</select></label>
+    <label class="bidang">Pencetak Gol<select id="pencetakGol">${t.members.map(p=>`<option value="${aman(p.id)}">${aman(p.name)} · ${posisi[lokasi(p)]}</option>`).join('')}</select></label>
+    ${kepiBersama.length?`<p class="catatan">Perhatian: Penjaga gawang berikut bermain di kedua tim. Pastikan yang Anda pilih adalah pencetak gol, bukan penjaga gawang lawan.</p>`:''} 
     <label class="bidang">Menit ke-<input id="menitGol" type="number" min="0" max="${max}" value="${menit}" required></label>
     <div class="baris mt"><button>Simpan Gol</button>${batal}</div></form>`);
 }
