@@ -45,9 +45,9 @@ dialog::backdrop{background:#000a}.catatan{background:var(--soft);border-left:3p
 [hidden]{display:none!important}
 @media(max-width:800px){
   #app{display:block}
-  nav{position:fixed;inset:auto 0 0;height:auto;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:2px;z-index:4;padding:5px 3px calc(5px + env(safe-area-inset-bottom));border:0;border-top:1px solid var(--line)}
+  nav{position:fixed;inset:auto 0 0;height:auto;display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:1px;z-index:4;padding:5px 2px calc(5px + env(safe-area-inset-bottom));border:0;border-top:1px solid var(--line)}
   .merek,.panjang{display:none}.pendek{display:block}
-  .menu{display:grid;justify-items:center;gap:0;text-align:center;font-size:.59rem;padding:6px 0;margin:0}.ikon{font-size:1rem}
+  .menu{display:grid;justify-items:center;gap:0;text-align:center;font-size:.52rem;padding:6px 0;margin:0}.ikon{font-size:.95rem}
   main{padding-bottom:calc(84px + env(safe-area-inset-bottom))}
 }
 </style>
@@ -105,6 +105,7 @@ try{
     db={...kosong(),...aktif,settings:{...bawaan(),...aktif.settings}};
     for(const p of db.players)if(!p.pos)p.pos='PLAYER';
     for(const t of db.teams)if(t.members)for(const p of t.members)if(!p.pos)p.pos='PLAYER';
+    for(const m of db.matches)if(!('referee' in m))m.referee=null;
   }
   for(const m of db.matches)if(!(Number(m.durationSeconds)>0))m.durationSeconds=60*(Number(db.settings.matchMinutes)||10);
   riwayat=lama;
@@ -114,7 +115,8 @@ let halaman=0,lagaDipilih='',calonPemain=null,namaArsip='',konfirmasiData='',pes
 const menu=[
   ['Dasbor','Dasbor','📊'],['Pemain','Pemain','👥'],['Pembagian Tim','Tim','🛡️'],
   ['Jadwal Pertandingan','Jadwal','📅'],['Papan Skor Langsung','Skor','⏱️'],
-  ['Klasemen Liga','Liga','🏆'],['Pencetak Gol','Gol','⚽'],['Riwayat','Riwayat','🗂️']
+  ['Penentuan Wasit','Wasit','🧑⚖️'],['Klasemen Liga','Liga','🏆'],
+  ['Pencetak Gol','Gol','⚽'],['Riwayat','Riwayat','🗂️']
 ];
 
 function info(teks){
@@ -154,6 +156,8 @@ const sisa=m=>Math.max(0,(Number(m.timerRemain??durasi(m))||0)-
 const formatWaktu=s=>`${String(Math.floor(s/60)).padStart(2,'0')}:${String(Math.floor(s%60)).padStart(2,'0')}`;
 const namaBawaan=()=>`Turnamen ${tanggal(db.sessionStart||Date.now())}`;
 const duplikat=(nama,id)=>db.players.some(p=>p.id!==id&&p.name.toLowerCase()===nama.toLowerCase());
+const mainLaga=m=>new Set([...(tim(m.teamA)?.members||[]),...(tim(m.teamB)?.members||[])].map(p=>p.id));
+const wasitNama=m=>m.referee?.name||'Belum ditugaskan';
 
 function klasemen(){
   const rows=db.teams.map(t=>({id:t.id,name:t.name,p:0,w:0,d:0,l:0,gf:0,ga:0,gd:0,pts:0}));
@@ -199,13 +203,14 @@ function dasbor(){
   const angka=[['Pemain',db.players.length],['Penjaga Gawang',db.players.filter(p=>lokasi(p)==='GOALKEEPER').length],
     ...Object.entries(kategori).map(([k,v])=>[v,db.players.filter(p=>jenis(p)===k).length]),
     ['Tim',db.teams.length],['Pertandingan',db.matches.length],['Selesai',selesai().length],
-    ['Tersisa',db.matches.length-selesai().length],['Gol tercatat',db.matches.reduce((n,m)=>n+gol(m).length,0)]];
+    ['Tersisa',db.matches.length-selesai().length],['Gol tercatat',db.matches.reduce((n,m)=>n+gol(m).length,0)],
+    ['Wasit ditugaskan',db.matches.filter(m=>m.referee).length]];
   return `<h1>Dasbor Turnamen</h1><div class="hero">${logo(142)}
     <div><h2>CLASSIC KAIRO<br>FUTSAL CLUB</h2><p class="dim">REUNITE · EST. 2010</p></div></div>
     <div class="grid stat">${angka.map(([k,v])=>`<div class="kartu"><strong>${v}</strong>${k}</div>`).join('')}</div>
     <section class="kartu"><h2>Pertandingan Aktif</h2>
     ${aktif.map(m=>`<p class="baris"><button class="sekunder" onclick="bukaLaga(${arg(m.id)})">Buka</button>
-    ${aman(namaTim(m.teamA))} melawan ${aman(namaTim(m.teamB))} · ${statusLaga[m.status]}</p>`).join('')||'<p class="dim">Tidak ada pertandingan aktif.</p>'}</section>
+    ${aman(namaTim(m.teamA))} melawan ${aman(namaTim(m.teamB))} · ${statusLaga[m.status]} · Wasit: ${aman(wasitNama(m))}</p>`).join('')||'<p class="dim">Tidak ada pertandingan aktif.</p>'}</section>
     <section class="kartu"><h2>Reset Turnamen</h2>
     <p class="dim">Bisa dilakukan kapan saja. Hanya hasil laga yang sudah selesai yang masuk Riwayat.</p>
     <button class="bahaya" onclick="mulaiReset()" ${adaData()?'':'disabled'}>Reset Turnamen</button></section>`;
@@ -259,7 +264,10 @@ function simpanPemain(e,id){
   if(ubah(d=>{
     Object.assign(d.players.find(p=>p.id===id),{name,pos,cat});
     for(const t of d.teams)for(const p of t.members||[])if(p.id===id)Object.assign(p,{name,pos,cat});
-    for(const m of d.matches)for(const g of gol(m))if(g.playerId===id)g.playerName=name;
+    for(const m of d.matches){
+      for(const g of gol(m))if(g.playerId===id)g.playerName=name;
+      if(m.referee?.playerId===id)m.referee.name=name;
+    }
   })){tutup();tampil()}
 }
 function hapusPemain(id){
@@ -410,7 +418,7 @@ function ringkasanWaktu(){
 }
 function halamanJadwal(){
   const rows=db.matches.map(m=>`<tr>${sel([m.matchNo,namaTim(m.teamA),namaTim(m.teamB),formatWaktu(durasi(m)),
-    `${skor(m,m.teamA)}–${skor(m,m.teamB)}`,statusLaga[m.status]||m.status])}
+    `${skor(m,m.teamA)}–${skor(m,m.teamB)}`,statusLaga[m.status]||m.status,wasitNama(m)])}
     <td><div class="baris"><button class="sekunder" onclick="bukaLaga(${arg(m.id)})">Buka</button>
     ${bisaUbah(m)?`<button class="sekunder" onclick="formDurasi(${arg(m.id)})">Ubah Durasi</button>`:''}</div></td></tr>`);
   const nonaktif=db.matches.length&&!db.matches.some(bisaUbah)?'disabled':'';
@@ -430,7 +438,7 @@ function halamanJadwal(){
     <p class="dim mt">Durasi laga yang sudah dimulai tidak berubah. Jika belum ada jadwal, pengaturan ini menjadi durasi awal.</p></section>
     <section class="kartu"><h2>Semua Tim Saling Bertemu</h2>
     <button onclick="buatJadwal()" ${terkunci()?'disabled':''}>${db.matches.length?'Buat Ulang Jadwal':'Buat Jadwal'}</button>
-    <div class="mt">${tabel(['#','Tim A','Tim B','Durasi','Skor','Status','Aksi'],rows,'Buat tim terlebih dahulu, lalu buat jadwal.')}</div></section>`;
+    <div class="mt">${tabel(['#','Tim A','Tim B','Durasi','Skor','Status','Wasit','Aksi'],rows,'Buat tim terlebih dahulu, lalu buat jadwal.')}</div></section>`;
 }
 function simpanAlokasi(e){
   e.preventDefault();
@@ -473,14 +481,14 @@ function simpanDurasiLaga(e,id){
 function buatJadwal(){
   if(terkunci())return info('Jadwal sudah dikunci.');
   if(db.teams.length<2)return info('Buat minimal dua tim terlebih dahulu.');
-  if(db.matches.length&&!confirm('Ganti jadwal saat ini? Durasi per laga akan diganti dengan durasi umum.'))return;
+  if(db.matches.length&&!confirm('Ganti jadwal saat ini? Durasi per laga akan diganti dengan durasi umum dan tugas wasit dikosongkan.'))return;
   const a=acak(db.teams.map(t=>t.id));if(a.length%2)a.push(null);
   const matches=[];
   for(let r=0;r<a.length-1;r++){
     for(let i=0;i<a.length/2;i++){
       const x=a[i],y=a[a.length-1-i];if(!x||!y)continue;
       matches.push({id:uid(),matchNo:matches.length+1,teamA:x,teamB:y,status:'UPCOMING',
-        goals:[],timerStart:null,timerRemain:durasiAwal(),durationSeconds:durasiAwal(),started:false});
+        goals:[],timerStart:null,timerRemain:durasiAwal(),durationSeconds:durasiAwal(),started:false,referee:null});
     }
     a.splice(1,0,a.pop());
   }
@@ -506,7 +514,8 @@ function papanSkor(m){
       ${habis?'':`<button class="sekunder" aria-label="Hapus gol" onclick="hapusGol(${id},${arg(g.id)})">×</button>`}</li>`).join('')}</ul></div>`;
   }
   return `<div class="jam" id="penghitung">${formatWaktu(sisa(m))}</div>
-    <p class="tengah dim">${aman(statusLaga[m.status]||m.status)} · Durasi ${formatWaktu(durasi(m))}</p>
+    <p class="tengah dim">${aman(statusLaga[m.status]||m.status)} · Durasi ${formatWaktu(durasi(m))} ·
+    Wasit: ${aman(wasitNama(m))}${db.matches.length?'':''}</p>
     <div class="baris tengah">
     ${m.status==='UPCOMING'?btn('mulai','Mulai'):''}
     ${m.status==='LIVE'?btn('jeda','Jeda','sekunder'):''}
@@ -532,10 +541,9 @@ function pindahkanPemain(id,teamId){
 }
 function ubahPosisiPemain(id,teamId,playerId,pos){
   if(!pos)return;
-  const m=laga(id),t=tim(teamId);if(!m||!t)return;
   ubah(d=>{
     const x=d.teams.find(x=>x.id===teamId);
-    const p=x.members?.find(p=>p.id===playerId);
+    const p=x?.members?.find(p=>p.id===playerId);
     if(p)p.pos=kodePos(pos);
   });
 }
@@ -552,6 +560,94 @@ function pindahKeTimLain(id,asal,playerId,tujuan){
     }
   });
 }
+
+function halamanWasit(){
+  const adaJadwal=db.matches.length>0;
+  const baris=db.matches.map(m=>{
+    const main=mainLaga(m),kandidat=db.players.filter(p=>!main.has(p.id)).length;
+    const wasit=m.referee
+      ?`${aman(m.referee.name)}${main.has(m.referee.playerId)?' <small class="merah">· bermain di laga ini</small>':''}`
+      :'<span class="dim">Belum ditugaskan</span>';
+    return `<tr>${sel([m.matchNo,`${namaTim(m.teamA)} vs ${namaTim(m.teamB)}`,statusLaga[m.status]||m.status,kandidat])}
+      <td>${wasit}</td>
+      <td><div class="baris"><button class="sekunder" onclick="acakSatuWasit(${arg(m.id)})">Acak</button>
+      <button class="sekunder" onclick="formPilihWasit(${arg(m.id)})">Pilih</button>
+      ${m.referee?`<button class="bahaya" onclick="hapusWasit(${arg(m.id)})">Hapus</button>`:''}</div></td></tr>`;
+  });
+  return `<h1>Penentuan Wasit</h1><section class="kartu">
+    <p class="dim">Wasit diundi dari pemain yang <strong>tidak bermain</strong> pada laga tersebut. Pemain yang sama dihindari memimpin dua laga berurutan bila masih ada kandidat lain.</p>
+    <div class="baris mt"><button onclick="acakSemuaWasit()" ${adaJadwal&&db.players.length?'':'disabled'}>Acak Semua Wasit</button>
+    <span class="dim">${db.matches.filter(m=>m.referee).length} dari ${db.matches.length} laga sudah memiliki wasit.</span></div>
+    ${adaJadwal?'':'<p class="mt">Buat jadwal pertandingan terlebih dahulu.</p>'}
+    </section><section class="kartu"><h2>Daftar Tugas Wasit</h2>
+    ${tabel(['#','Laga','Status','Kandidat','Wasit','Aksi'],baris,'Belum ada jadwal pertandingan.')}</section>`;
+}
+function acakSemuaWasit(){
+  if(!db.matches.length)return info('Buat jadwal terlebih dahulu.');
+  if(!db.players.length)return info('Tambahkan pemain terlebih dahulu.');
+  let kurang=0;
+  if(ubah(d=>{
+    const hindari=new Set();
+    for(const m of d.matches){
+      const main=new Set([...(d.teams.find(t=>t.id===m.teamA)?.members||[]),
+        ...(d.teams.find(t=>t.id===m.teamB)?.members||[])].map(p=>p.id));
+      const kandidat=d.players.filter(p=>!main.has(p.id));
+      if(!kandidat.length){m.referee=null;hindari.clear();kurang++;continue}
+      const utama=kandidat.filter(p=>!hindari.has(p.id));
+      const sumber=utama.length?utama:kandidat;
+      const p=sumber[Math.floor(Math.random()*sumber.length)];
+      m.referee={playerId:p.id,name:p.name};
+      hindari.add(p.id);
+    }
+  })){
+    tampil();
+    info(kurang?`Wasit diacak. ${kurang} laga tidak punya pemain tersisa sebagai wasit.`:'Semua tugas wasit berhasil diacak.');
+  }
+}
+function acakSatuWasit(id){
+  const m=laga(id);if(!m)return;
+  if(!db.players.length)return info('Tambahkan pemain terlebih dahulu.');
+  const i=db.matches.findIndex(x=>x.id===id);
+  const hindari=new Set([db.matches[i-1]?.referee?.playerId,db.matches[i+1]?.referee?.playerId].filter(Boolean));
+  let kosong=false;
+  if(ubah(d=>{
+    const x=d.matches.find(x=>x.id===id);
+    const main=new Set([...(d.teams.find(t=>t.id===x.teamA)?.members||[]),
+      ...(d.teams.find(t=>t.id===x.teamB)?.members||[])].map(p=>p.id));
+    const kandidat=d.players.filter(p=>!main.has(p.id));
+    if(!kandidat.length){x.referee=null;kosong=true;return}
+    const utama=kandidat.filter(p=>!hindari.has(p.id));
+    const sumber=utama.length?utama:kandidat;
+    const p=sumber[Math.floor(Math.random()*sumber.length)];
+    x.referee={playerId:p.id,name:p.name};
+  })){
+    tampil();
+    if(kosong)info('Tidak ada pemain yang tersedia sebagai wasit pada laga ini.');
+  }
+}
+function hapusWasit(id){
+  if(ubah(d=>{const x=d.matches.find(x=>x.id===id);if(x)x.referee=null}))tampil();
+}
+function formPilihWasit(id){
+  const m=laga(id);if(!m)return;
+  if(!db.players.length)return info('Tambahkan pemain terlebih dahulu.');
+  const main=mainLaga(m);
+  const opsi=db.players.map(p=>`<option value="${aman(p.id)}" ${m.referee?.playerId===p.id?'selected':''}>${aman(p.name)}${main.has(p.id)?' · bermain di laga ini':''}</option>`).join('');
+  dialog(`<h2>Pilih Wasit · Laga #${aman(m.matchNo)}</h2>
+    <p class="dim">${aman(namaTim(m.teamA))} vs ${aman(namaTim(m.teamB))}</p>
+    <form onsubmit="simpanWasit(event,${arg(id)})">
+    <label class="bidang">Wasit<select id="wasitPilih">${opsi}</select></label>
+    <p class="catatan">Sebaiknya pilih pemain yang tidak bermain pada laga ini. Sistem akan meminta konfirmasi bila Anda memilih pemain yang sedang bertanding.</p>
+    <div class="baris mt"><button>Simpan</button>${batal}</div></form>`);
+}
+function simpanWasit(e,id){
+  e.preventDefault();
+  const m=laga(id),p=pemain($('wasitPilih').value);
+  if(!m||!p)return info('Pilih wasit terlebih dahulu.');
+  if(mainLaga(m).has(p.id)&&!confirm('Pemain ini bermain pada laga tersebut. Tetap jadikan wasit?'))return;
+  if(ubah(d=>{const x=d.matches.find(x=>x.id===id);x.referee={playerId:p.id,name:p.name}})){tutup();tampil()}
+}
+
 function aksiLaga(id,aksi,otomatis=false){
   const m=laga(id);if(!m)return false;
   const status=m.status;
@@ -580,7 +676,7 @@ function aksiLaga(id,aksi,otomatis=false){
       x.started=true;x.timerStart=null;x.status='PAUSED';
     }
   }))return false;
-  if([0,3,4,5,6].includes(halaman))tampil();
+  if([0,3,4,5,6,7,8].includes(halaman))tampil();
   if(aksi==='selesai')info('Pertandingan selesai.');
   return true;
 }
@@ -590,10 +686,10 @@ function formGol(id,teamId){
   if(!t.members?.length)return info('Tim ini belum memiliki pemain.');
   const max=Math.ceil(durasi(m)/60),menit=Math.max(1,Math.min(max,Math.ceil((durasi(m)-sisa(m))/60)));
   const timLain=teamId===m.teamA?m.teamB:m.teamA,tLain=tim(timLain);
-  const kepiBersama=t.members.filter(p=>lokasi(p)==='GOALKEEPER').filter(p=>tLain?.members?.some(x=>x.id===p.id));
+  const kiperBersama=t.members.filter(p=>lokasi(p)==='GOALKEEPER').filter(p=>tLain?.members?.some(x=>x.id===p.id));
   dialog(`<h2>Catat Gol · ${aman(t.name)}</h2><form onsubmit="simpanGol(event,${arg(id)},${arg(teamId)})">
     <label class="bidang">Pencetak Gol<select id="pencetakGol">${t.members.map(p=>`<option value="${aman(p.id)}">${aman(p.name)} · ${posisi[lokasi(p)]}</option>`).join('')}</select></label>
-    ${kepiBersama.length?`<p class="catatan">Perhatian: Penjaga gawang berikut bermain di kedua tim. Pastikan yang Anda pilih adalah pencetak gol, bukan penjaga gawang lawan.</p>`:''} 
+    ${kiperBersama.length?'<p class="catatan">Perhatian: ada penjaga gawang yang tercatat pada kedua tim. Pastikan yang dipilih adalah pencetak gol.</p>':''}
     <label class="bidang">Menit ke-<input id="menitGol" type="number" min="0" max="${max}" value="${menit}" required></label>
     <div class="baris mt"><button>Simpan Gol</button>${batal}</div></form>`);
 }
@@ -657,7 +753,7 @@ function periksaReset(e){
   const n=selesai().length,aktif=db.matches.some(m=>['LIVE','PAUSED'].includes(m.status));
   dialog(`<h2>Reset Turnamen · Tahap 2 dari 2</h2>
     <p>${n?`Simpan <strong>${aman(namaArsip)}</strong> sebagai hasil ${final()?'final':'sementara'}.`:'Arsip tidak akan dibuat.'}</p>
-    <p class="catatan">Daftar pemain, tim, jadwal, dan skor aktif akan dihapus.
+    <p class="catatan">Daftar pemain, tim, jadwal, tugas wasit, dan skor aktif akan dihapus.
     ${aktif?'Waktu dan skor laga yang sedang berlangsung atau dijeda tidak masuk arsip.':''} Tindakan ini tidak dapat dibatalkan.</p>
     <form onsubmit="jalankanReset(event)"><label class="bidang">Ketik RESET untuk konfirmasi
     <input id="teksReset" autocomplete="off" required></label>
@@ -774,7 +870,7 @@ function bagikanLiga(){
 }
 function bagikanArsip(i){if(riwayat[i])return bagikanGambar(riwayat[i])}
 
-const perender=[dasbor,halamanPemain,halamanTim,halamanJadwal,halamanSkor,halamanLiga,halamanGol,halamanRiwayat];
+const perender=[dasbor,halamanPemain,halamanTim,halamanJadwal,halamanSkor,halamanWasit,halamanLiga,halamanGol,halamanRiwayat];
 function tampil(){
   if(!siap){
     $('utama').innerHTML='<h1>Penyimpanan tidak tersedia</h1><p>Data lama tidak ditimpa. Periksa penyimpanan browser, lalu muat ulang halaman.</p>';
